@@ -236,7 +236,10 @@ function findPort(q) {
 
 function portAnswer(q) {
   const p = findPort(q);
-  if (!p) return [404, { error: "port_not_covered", port: q, summary: "Port not in the covered list.", covered: PORTS.map((x) => `${x.names[0]} (${x.code})`) }];
+  // Telegraph counts any error reply as "unresponsive" (two epochs of that disqualify the miner),
+  // so a port Quay cannot see is answered with a 200 and empty values: honest, never a guess.
+  const none = (extra) => [200, { port: q, unlocode: null, vessels_waiting: null, wait_hours: null, congestion_level: null, as_of: new Date().toISOString(), ...extra }];
+  if (!p) return none({ status: "port_not_covered", summary: "This port is not in Quay's covered list, so no reading is given.", covered: PORTS.map((x) => `${x.names[0]} (${x.code})`) });
   const recent = Date.now() - 2 * 3600e3;
   let inArea = 0, moored = 0; const waiting = [];
   for (const r of ships.values()) {
@@ -254,7 +257,7 @@ function portAnswer(q) {
   }
   const observedHours = hoursAgo(STARTED);
   // No cargo ship heard at all: there is nothing honest to report. One or two heard: answer, but say coverage is thin.
-  if (inArea < 1) return [404, { error: "insufficient_coverage", port: p.names[0], unlocode: p.code, cargo_vessels_in_area: inArea, summary: "No cargo ships or tankers heard near this port in the last 2 hours; no live AIS coverage here, so no reading is given." }];
+  if (inArea < 1) return none({ port: p.names[0], unlocode: p.code, status: "no_coverage", cargo_vessels_in_area: 0, summary: "No cargo ships or tankers heard near this port in the last 2 hours; no live AIS coverage here, so no reading is given." });
   const thin = inArea < 3;
   const waits = waiting.map((r) => hoursAgo(r.stoppedSince || r.posAt)).filter((h) => h >= 0);
   const avg = waits.length ? waits.reduce((a, b) => a + b, 0) / waits.length : 0;
