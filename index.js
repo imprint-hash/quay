@@ -314,15 +314,23 @@ http.createServer((req, res) => {
       return send(res, 200, { ok: Date.now() - stats.lastMessageAt < 120e3, ships_tracked: ships.size, messages: stats.messages,
         last_message_at: iso(stats.lastMessageAt), uptime_hours: +hoursAgo(STARTED).toFixed(2), reconnects: stats.connects - 1, last_error: stats.lastError, digitraffic: stats.digitraffic });
     }
+    // The two Telegraph intents never answer with an error code: the network counts any non-2xx as
+    // "unresponsive", and two epochs of that disqualify the intent. A missing or odd request gets a
+    // 200 with every value null and a status saying why.
+    const pick = (...keys) => keys.map((k) => u.searchParams.get(k)).find((v) => v && v.trim()) || null;
     if (u.pathname === "/vessel") {
-      const q = u.searchParams.get("vessel");
-      if (!q) return send(res, 400, { error: "invalid_request", summary: "vessel is required (name, 9-digit MMSI or IMO)" });
-      const [c, b] = vesselAnswer(q); return send(res, c, b);
+      const q = pick("vessel", "name", "mmsi", "imo", "query", "q");
+      try {
+        if (!q) return send(res, 200, { vessel: null, speed_knots: null, latitude: null, longitude: null, course_deg: null, observed_at: null, status: "invalid_request", summary: "vessel is required (name, 9-digit MMSI or IMO)" });
+        const [c, b] = vesselAnswer(q); return send(res, c, b);
+      } catch (e) { return send(res, 200, { vessel: q, speed_knots: null, latitude: null, longitude: null, course_deg: null, observed_at: null, status: "error", summary: "Quay could not read its ship table just now; no position is given." }); }
     }
     if (u.pathname === "/port") {
-      const q = u.searchParams.get("port");
-      if (!q) return send(res, 400, { error: "invalid_request", summary: "port is required (name or UN/LOCODE)" });
-      const [c, b] = portAnswer(q); return send(res, c, b);
+      const q = pick("port", "unlocode", "name", "query", "q");
+      try {
+        if (!q) return send(res, 200, { port: null, unlocode: null, vessels_waiting: null, wait_hours: null, congestion_level: null, as_of: new Date().toISOString(), status: "invalid_request", summary: "port is required (name or UN/LOCODE)" });
+        const [c, b] = portAnswer(q); return send(res, c, b);
+      } catch (e) { return send(res, 200, { port: q, unlocode: null, vessels_waiting: null, wait_hours: null, congestion_level: null, as_of: new Date().toISOString(), status: "error", summary: "Quay could not compute a reading just now; none is given." }); }
     }
     if (u.pathname === "/approaching") { const [c, b] = approachingAnswer(u.searchParams.get("port"), Number(u.searchParams.get("limit") || 10)); return send(res, c, b); }
     if (u.pathname === "/ports") return send(res, 200, PORTS.map((p) => ({ port: p.names[0], unlocode: p.code })));
