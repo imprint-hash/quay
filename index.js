@@ -335,6 +335,7 @@ http.createServer((req, res) => {
     if (u.pathname === "/approaching") { const [c, b] = approachingAnswer(u.searchParams.get("port"), Number(u.searchParams.get("limit") || 10)); return send(res, c, b); }
     if (u.pathname === "/ports") return send(res, 200, PORTS.map((p) => ({ port: p.names[0], unlocode: p.code })));
     if (u.pathname === "/miner.yaml") return send(res, 200, fs.readFileSync(path.join(__dirname, "miner.yaml"), "utf8"), "text/yaml");
+    if (u.pathname === "/") return send(res, 200, { name: "Quay", what: "Live ship positions and port congestion from AIS, for Telegraph (miner 8818818, quay-ais).", intents: ["VESSEL_TELEMETRY_VERIFY_GENERAL", "LIVE_PORT_CONGESTION_GENERAL"], try: ["/vessel?vessel=HULDA%20MAERSK", "/port?port=Rotterdam", "/ports", "/health"], repo: "https://github.com/imprint-hash/quay" });
     send(res, 404, { error: "not_found" });
   } catch (e) { send(res, 500, { error: "internal", summary: e.message }); }
 }).listen(LISTEN_PORT, "127.0.0.1", () => console.log("listening on", LISTEN_PORT));
