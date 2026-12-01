@@ -5,7 +5,7 @@ A [Telegraph](https://telegraphprotocol.com) miner that answers both from live A
 
 - **Miner id `8818818`** · slug `quay-ais` · registration #6185 on the Telegraph escrow diamond
 - **Intents:** `VESSEL_TELEMETRY_VERIFY_GENERAL`, `LIVE_PORT_CONGESTION_GENERAL`
-- **Live:** https://16-192-237-212.sslip.io/health (60,000+ ships tracked at once, since 23 Nov 2026)
+- **Live:** https://16-192-237-212.sslip.io/health (~96,000 ships tracked at once and 13.7M AIS messages heard, running since 23 Nov 2026)
 
 Frontier models can't answer "where is the HULDA MAERSK right now?": it changes every minute and isn't on any web page. Before Quay, the ship miners on Telegraph either returned nulls, swapped latitude and longitude, or only knew Finnish waters ([head-to-head](eval/head-to-head.md)). Quay listens to AIS receivers worldwide, keeps the latest state of every ship it hears, and **never guesses**: a ship it hasn't heard is reported as not seen, and every position says how old it is.
 
@@ -32,7 +32,7 @@ POST https://devnode.telegraphprotocol.com/engine/v1/ask/8818818
 {"intent": "LIVE_PORT_CONGESTION_GENERAL", "params": {"port": "Rotterdam"}}
 ```
 
-`vessel` takes a ship name, a 9-digit MMSI or an IMO number (`IMO 9399363`). `port` takes a name or UN/LOCODE (`NLRTM`); the 27 ports are listed at [`/ports`](https://16-192-237-212.sslip.io/ports).
+`vessel` takes a ship name, a 9-digit MMSI or an IMO number (`IMO 9399363`). `port` takes a name or UN/LOCODE (`NLRTM`); the 110 ports are listed at [`/ports`](https://16-192-237-212.sslip.io/ports).
 
 ### A real vessel answer
 
@@ -74,11 +74,11 @@ One Node.js process (`index.js`, ~260 lines):
 
 1. Subscribes to the [aisstream.io](https://aisstream.io) WebSocket for position, static and voyage reports worldwide, and keeps the latest state of every ship in memory, indexed by MMSI, IMO and name.
    A second feed, [Fintraffic Digitraffic](https://www.digitraffic.fi/en/marine-traffic/) (official Finnish AIS open data), is polled every minute: it fills the volunteer stream's Baltic gaps (Kotka went from 0 cargo ships heard to 10).
-   Ports covered: 110 worldwide (`GET /ports`). Where no cargo ship is heard at all, Quay says so (`insufficient_coverage`) instead of guessing; with 1–2 heard it answers with a thin-coverage caveat.
-2. Saves a snapshot every 60 s (restarts keep everything), forgets ships not heard in 72 h, and reconnects the stream with a watchdog.
+   Ports covered: 110 worldwide (`GET /ports`). Where no cargo ship is heard at all, Quay says so (`status: "no_coverage"`, HTTP 200 with null readings) instead of guessing; with 1–2 heard it answers with a thin-coverage caveat.
+2. Saves a snapshot every 60 s (restarts keep everything), forgets ships not heard in 14 days (older positions are labelled stale), and reconnects the stream with a watchdog.
 3. Answers `/vessel` and `/port` over HTTPS (Caddy, Let's Encrypt) on an always-on AWS server, under pm2.
 
-`ports.js` holds the 27 ports: centre of the port and its anchorages, a search radius, and a typical anchored count used only to grade the congestion level.
+`ports.js` holds the 110 ports: centre of the port and its anchorages, a search radius, and a typical anchored count used only to grade the congestion level.
 
 ## Limitations (also in [`miner.yaml`](miner.yaml))
 
