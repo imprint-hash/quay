@@ -12,8 +12,9 @@ const HOME = process.env.HOME;
 const KEY = fs.readFileSync(path.join(HOME, ".aisstream_key"), "utf8").trim();
 const LISTEN_PORT = Number(process.env.PORT || 8080);
 const SNAPSHOT = path.join(__dirname, "state.json");
-const STALE_HOURS = 6;          // older than this: still answered, but marked stale
-const LIVE_HOURS = 1;           // heard within the hour: live; 1-6 h: recent (a moving ship may have moved on)
+const LIVE_HOURS = 1;           // heard within the hour: live; 1-2 h: recent
+const CURRENT_HOURS = 2;        // older than this, the intent's position and speed fields are null (a ship moves ~40 km in 2 h):
+                                // the old fix is still given, clearly labelled, under last_known
 const FORGET_HOURS = 336;       // 14 days: older than this is dropped from memory (last-known positions are still useful, labelled stale)
 const STARTED = Date.now();
 
@@ -198,18 +199,20 @@ function vesselAnswer(q) {
   const r = ships.get(hit.mmsi);
   if (r.posAt == null) return [200, { vessel: q, speed_knots: null, latitude: null, longitude: null, course_deg: null, observed_at: null, status: "not_seen", mmsi: r.mmsi, imo: r.imo || null, name: r.name || null, summary: "Ship identified from its static report, but no position heard yet." }];
   const age = hoursAgo(r.posAt);
+  const current = age <= CURRENT_HOURS;
+  const fix = { speed_knots: r.sog, latitude: r.lat, longitude: r.lon, course_deg: r.cog, observed_at: iso(r.posAt) };
   return [200, {
     vessel: q,
-    speed_knots: r.sog,
-    latitude: r.lat,
-    longitude: r.lon,
-    course_deg: r.cog,
-    observed_at: iso(r.posAt),
-    status: age > STALE_HOURS ? "stale" : age > LIVE_HOURS ? "recent" : "live",
+    // The intent's fields describe where the ship is NOW. Quay only fills them from a fix heard in the last
+    // CURRENT_HOURS; an older fix is not presented as the current position.
+    ...(current ? fix : { speed_knots: null, latitude: null, longitude: null, course_deg: null, observed_at: null }),
+    status: current ? (age > LIVE_HOURS ? "recent" : "live") : "stale",
     age_minutes: Math.round(age * 60),
-    last_heard: age > STALE_HOURS ? `${age >= 48 ? Math.round(age / 24) + " days" : Math.round(age) + " h"} ago` : null,
+    last_heard: current ? null : `${age >= 48 ? Math.round(age / 24) + " days" : Math.round(age) + " h"} ago`,
+    last_known: current ? null : fix,
+    summary: current ? null : `No current position: the last AIS report was ${age >= 48 ? Math.round(age / 24) + " days" : Math.round(age) + " h"} ago (shown under last_known). Coverage is terrestrial: ships far offshore go unheard.`,
     mmsi: r.mmsi, imo: r.imo || null, name: r.name || null, callsign: r.callsign || null,
-    heading_deg: r.heading ?? null,
+    heading_deg: current ? r.heading ?? null : null,
     nav_status: navText(r.nav),
     destination: r.destination || null,
     eta: r.eta ? `${String(r.eta.Month).padStart(2, "0")}-${String(r.eta.Day).padStart(2, "0")} ${String(r.eta.Hour).padStart(2, "0")}:${String(r.eta.Minute).padStart(2, "0")} UTC (as reported by the ship)` : null,
