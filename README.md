@@ -32,7 +32,7 @@ POST https://devnode.telegraphprotocol.com/engine/v1/ask/8818818
 {"intent": "LIVE_PORT_CONGESTION_GENERAL", "params": {"port": "Rotterdam"}}
 ```
 
-`vessel` takes a ship name, a 9-digit MMSI or an IMO number (`IMO 9399363`). `port` takes a name or UN/LOCODE (`NLRTM`); the 110 ports are listed at [`/ports`](https://16-192-237-212.sslip.io/ports).
+`vessel` takes a ship name, a 9-digit MMSI or an IMO number (`IMO 9399363`). `port` takes a name or UN/LOCODE (`NLRTM`); the 128 ports are listed at [`/ports`](https://16-192-237-212.sslip.io/ports).
 
 ### A real vessel answer
 
@@ -74,11 +74,11 @@ One Node.js process (`index.js`, ~260 lines):
 
 1. Subscribes to the [aisstream.io](https://aisstream.io) WebSocket for position, static and voyage reports worldwide, and keeps the latest state of every ship in memory, indexed by MMSI, IMO and name.
    A second feed, [Fintraffic Digitraffic](https://www.digitraffic.fi/en/marine-traffic/) (official Finnish AIS open data), is polled every minute: it fills the volunteer stream's Baltic gaps (Kotka went from 0 cargo ships heard to 10).
-   Ports covered: 110 worldwide (`GET /ports`). Where no cargo ship is heard at all, Quay says so (`status: "no_coverage"`, HTTP 200 with null readings) instead of guessing; with 1–2 heard it answers with a thin-coverage caveat.
+   Ports covered: 128 worldwide (`GET /ports`), including all 18 main Finnish ports (Turku, Naantali, Rauma, Pori, Oulu, Kokkola, Porvoo and more), where Fintraffic Digitraffic's coastal stations give dense coverage. Where no cargo ship is heard at all, Quay says so (`status: "no_coverage"`, HTTP 200 with null readings) instead of guessing; with 1–2 heard it answers with a thin-coverage caveat.
 2. Saves a snapshot every 60 s (restarts keep everything), forgets ships not heard in 14 days (older positions are labelled stale), and reconnects the stream with a watchdog.
 3. Answers `/vessel` and `/port` over HTTPS (Caddy, Let's Encrypt) on an always-on AWS server, under pm2.
 
-`ports.js` holds the 110 ports: centre of the port and its anchorages, a search radius, and a typical anchored count used only to grade the congestion level.
+`ports.js` holds the 128 ports: centre of the port and its anchorages, a search radius, and a typical anchored count used only to grade the congestion level.
 
 ## Limitations (also in [`miner.yaml`](miner.yaml))
 
