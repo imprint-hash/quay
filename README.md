@@ -5,7 +5,7 @@ A [Telegraph](https://telegraphprotocol.com) miner that answers both from live A
 
 - **Miner id `8818818`** · slug `quay-ais` · registration #6185 on the Telegraph escrow diamond
 - **Intents:** `VESSEL_TELEMETRY_VERIFY_GENERAL`, `LIVE_PORT_CONGESTION_GENERAL`
-- **Live:** https://16-192-237-212.sslip.io/health (~96,000 ships tracked at once and 13.7M AIS messages heard, running since 23 Nov 2026)
+- **Live:** https://16-192-237-212.sslip.io/health (~119,000 ships tracked at once, 128 ports, two AIS feeds, running since 23 Nov 2026)
 
 Frontier models can't answer "where is the HULDA MAERSK right now?": it changes every minute and isn't on any web page. Before Quay, the ship miners on Telegraph either returned nulls, swapped latitude and longitude, or only knew Finnish waters ([head-to-head](eval/head-to-head.md)). Quay listens to AIS receivers worldwide, keeps the latest state of every ship it hears, and **never guesses**: a ship it hasn't heard is reported as not seen, and every position says how old it is.
 
@@ -14,7 +14,7 @@ Frontier models can't answer "where is the HULDA MAERSK right now?": it changes 
 | Test | Result |
 |---|---|
 | [Truth test](eval/truth-digitraffic.md) vs Finland's official AIS feed (60 random ships) | **23 of 23 answers heard in the last hour were correct, median 1 m apart.** 0 made-up positions. Ships out of receiver range: honestly `vessel_not_seen` |
-| **Telegraph's own scoring** ([anjoman.ai explorer](https://anjoman.ai/api/explorer/scores?miner=quay-ais&limit=20)) | **LIVE_PORT_CONGESTION: rank #1 in every epoch from 45 to 53, scores 0.97–0.99**; every spot check passed. VESSEL_TELEMETRY: the graded asks so far name ships far out at sea (EVER GIVEN, MSC GULSUN); no vessel miner scored above 0 on them |
+| **Telegraph's own scoring** ([anjoman.ai explorer](https://anjoman.ai/api/explorer/scores?miner=quay-ais&limit=20)) | **141 scored rounds, ranked #1 in 22 of them (epochs 45–138)**; LIVE_PORT_CONGESTION ranked #1 in every epoch from 45 to 53 (scores 0.97–0.99) and every spot check passed. VESSEL_TELEMETRY: the graded asks so far name ships far out at sea (EVER GIVEN, MSC GULSUN); no vessel miner scored above 0 on them |
 | [Head to head](eval/head-to-head.md): every VESSEL miner, same ships, same minute | Quay correct 3/3. One rival swaps lat/lon on every answer, one returns `null` positions, and every rival that was right only relays the Finnish feed |
 | Paid asks on the Telegraph devnode | e.g. HULDA MAERSK, receipt `0x87705b7fdcec3c428434b30938fbc7fd100b3eefc40f703ee72db2372da336e5` (epoch 45); MMSI 219278000, receipt `0x86c1e5a8680e3401a2ac33f2af5865bba15e8a38a5da1a0aa9e190744fb05041` |
 | Traffic | 186 calls in the first 2 days, 95 of them routed by the Telegraph network at all hours |
@@ -47,7 +47,7 @@ POST https://devnode.telegraphprotocol.com/engine/v1/ask/8818818
 }
 ```
 
-`status` is `live` (heard in the last hour), `recent` (1–6 h: a moving ship may have moved on) or `stale` (over 6 h). Not heard in 14 days: `"status": "not_seen"` with all position fields `null` (never a guessed position).
+`status` is `live` (heard in the last hour), `recent` (1–2 h: a moving ship may have moved on) or `stale` (over 2 h: the old fix moves under `last_known` with `latitude`/`longitude` set to `null`, so it is never shown as the current position). Not heard in 14 days: `"status": "not_seen"` with all position fields `null` (never a guessed position).
 
 ### A real port answer
 

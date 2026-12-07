@@ -24,7 +24,7 @@ limitations:
   - code: TERRESTRIAL_COVERAGE
     message: Positions come from shore-based AIS receivers. Ships far offshore can go unheard; the answer then says vessel_not_seen rather than guessing.
   - code: LAST_HEARD
-    message: Every position carries observed_at. Positions older than 6 hours are marked status stale.
+    message: Every position carries observed_at. Positions older than 2 hours are marked status stale and moved under last_known (never shown as current).
   - code: PORT_LIST
     message: Port congestion covers 27 major ports (see /ports). Ports with too few ships heard return insufficient_coverage.
 
