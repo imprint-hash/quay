@@ -5,7 +5,7 @@ A [Telegraph](https://telegraphprotocol.com) miner that answers both from live A
 
 - **Miner id `8818818`** · slug `quay-ais` · registration #6185 on the Telegraph escrow diamond
 - **Intents:** `VESSEL_TELEMETRY_VERIFY_GENERAL`, `LIVE_PORT_CONGESTION_GENERAL`
-- **Live:** https://16-192-237-212.sslip.io/health (~119,000 ships tracked at once, 128 ports, two AIS feeds, running since 23 Nov 2026)
+- **Live:** https://185-183-182-28.sslip.io/health (~119,000 ships tracked at once, 128 ports, two AIS feeds, running since 23 Nov 2026)
 
 Frontier models can't answer "where is the HULDA MAERSK right now?": it changes every minute and isn't on any web page. Before Quay, the ship miners on Telegraph either returned nulls, swapped latitude and longitude, or only knew Finnish waters ([head-to-head](eval/head-to-head.md)). Quay listens to AIS receivers worldwide, keeps the latest state of every ship it hears, and **never guesses**: a ship it hasn't heard is reported as not seen, and every position says how old it is.
 
@@ -32,7 +32,7 @@ POST https://devnode.telegraphprotocol.com/engine/v1/ask/8818818
 {"intent": "LIVE_PORT_CONGESTION_GENERAL", "params": {"port": "Rotterdam"}}
 ```
 
-`vessel` takes a ship name, a 9-digit MMSI or an IMO number (`IMO 9399363`). `port` takes a name or UN/LOCODE (`NLRTM`); the 128 ports are listed at [`/ports`](https://16-192-237-212.sslip.io/ports).
+`vessel` takes a ship name, a 9-digit MMSI or an IMO number (`IMO 9399363`). `port` takes a name or UN/LOCODE (`NLRTM`); the 128 ports are listed at [`/ports`](https://185-183-182-28.sslip.io/ports).
 
 ### A real vessel answer
 
