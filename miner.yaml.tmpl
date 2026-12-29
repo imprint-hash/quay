@@ -69,6 +69,43 @@ input_schema:
       type: string
       description: Port name or UN/LOCODE.
 
+output_schema:
+  type: object
+  properties:
+    vessel:
+      type: string
+      description: The ship that was asked about.
+    speed_knots:
+      type: number
+      description: Speed over ground in knots. Empty when there is no position from the last 2 hours.
+    latitude:
+      type: number
+      description: Latitude in degrees.
+    longitude:
+      type: number
+      description: Longitude in degrees.
+    course_deg:
+      type: number
+      description: Course over ground in degrees.
+    observed_at:
+      type: string
+      description: UTC time the position was heard.
+    port:
+      type: string
+      description: The port that was asked about.
+    vessels_waiting:
+      type: integer
+      description: Cargo ships and tankers waiting at anchor. Empty when coverage is too thin.
+    wait_hours:
+      type: number
+      description: Average waiting time in hours.
+    congestion_level:
+      type: string
+      description: low, moderate, high or severe.
+    as_of:
+      type: string
+      description: UTC time of the reading.
+
 semantics:
   signal_mapping:
     label_field: vessel
