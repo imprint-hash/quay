@@ -3,7 +3,7 @@ For ships Digitraffic heard in the last 10 minutes, ask Quay where the same ship
 position (km apart), speed and how fresh each answer is. Run: python3 eval/truth-digitraffic.py [n]"""
 import gzip, json, math, random, sys, time, urllib.request
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 60
-QUAY = "https://16-192-237-212.sslip.io"
+QUAY = "https://185-183-182-28.sslip.io"
 H = {"Digitraffic-User": "quay-eval", "Accept-Encoding": "gzip"}
 def get(url, h=None):
     req = urllib.request.Request(url, headers=h or {})
