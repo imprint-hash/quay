@@ -1,11 +1,13 @@
 # Quay
 
+> **30 December 2026:** Quay's main ship feed, aisstream.io, closes on 31 December. Quay now uses [Open Waters AIS](https://openwaters.io/ais/) and Fintraffic. On Telegraph it answers `LIVE_PORT_CONGESTION_GENERAL` only: many of the new feed's single-ship positions may not be passed on, but port counts may. `/vessel` still works directly for ships from sources that allow sharing. The scores and tests below were measured before this change.
+
 **Where is that ship right now, and how jammed is the port it's heading to?**
 A [Telegraph](https://telegraphprotocol.com) miner that answers both from live AIS radio broadcasts, for any agent that pays for the answer.
 
-- **Miner id `8818818`** · slug `quay-ais` · registration #6185 on the Telegraph escrow diamond
-- **Intents:** `VESSEL_TELEMETRY_VERIFY_GENERAL`, `LIVE_PORT_CONGESTION_GENERAL`
-- **Live:** https://185-183-182-28.sslip.io/health (~119,000 ships tracked at once, 128 ports, two AIS feeds, running since 23 Nov 2026)
+- **Miner id `8818818`** · slug `quay-ais` · registration #6230 on the Telegraph escrow diamond
+- **Intent:** `LIVE_PORT_CONGESTION_GENERAL`
+- **Live:** https://185-183-182-28.sslip.io/health (128 ports, running since 23 Nov 2026)
 
 Frontier models can't answer "where is the HULDA MAERSK right now?": it changes every minute and isn't on any web page. Before Quay, the ship miners on Telegraph either returned nulls, swapped latitude and longitude, or only knew Finnish waters ([head-to-head](eval/head-to-head.md)). Quay listens to AIS receivers worldwide, keeps the latest state of every ship it hears, and **never guesses**: a ship it hasn't heard is reported as not seen, and every position says how old it is.
 
@@ -25,9 +27,6 @@ Run the truth test yourself (no keys): `python3 eval/truth-digitraffic.py 60`
 
 ```bash
 # Pinned to Quay (pay with the escrow scheme; see Telegraph's x402 docs)
-POST https://devnode.telegraphprotocol.com/engine/v1/ask/8818818
-{"intent": "VESSEL_TELEMETRY_VERIFY_GENERAL", "params": {"vessel": "HULDA MAERSK"}}
-
 POST https://devnode.telegraphprotocol.com/engine/v1/ask/8818818
 {"intent": "LIVE_PORT_CONGESTION_GENERAL", "params": {"port": "Rotterdam"}}
 ```
@@ -76,7 +75,7 @@ One Node.js process (`index.js`, ~260 lines):
    A second feed, [Fintraffic Digitraffic](https://www.digitraffic.fi/en/marine-traffic/) (official Finnish AIS open data), is polled every minute: it fills the volunteer stream's Baltic gaps (Kotka went from 0 cargo ships heard to 10).
    Ports covered: 128 worldwide (`GET /ports`), including all 18 main Finnish ports (Turku, Naantali, Rauma, Pori, Oulu, Kokkola, Porvoo and more), where Fintraffic Digitraffic's coastal stations give dense coverage. Where no cargo ship is heard at all, Quay says so (`status: "no_coverage"`, HTTP 200 with null readings) instead of guessing; with 1–2 heard it answers with a thin-coverage caveat.
 2. Saves a snapshot every 60 s (restarts keep everything), forgets ships not heard in 14 days (older positions are labelled stale), and reconnects the stream with a watchdog.
-3. Answers `/vessel` and `/port` over HTTPS (Caddy, Let's Encrypt) on an always-on AWS server, under pm2.
+3. Answers `/vessel` and `/port` over HTTPS (Caddy, Let's Encrypt) on an always-on server.
 
 `ports.js` holds the 128 ports: centre of the port and its anchorages, a search radius, and a typical anchored count used only to grade the congestion level.
 
@@ -94,5 +93,9 @@ echo "<your aisstream.io key>" > ~/.aisstream_key   # free key: sign in at aisst
 node index.js                                       # serves on 127.0.0.1:8080
 curl "127.0.0.1:8080/vessel?vessel=219278000"
 ```
+
+## Data credits
+
+Open Waters AIS (https://openwaters.io/ais/). Data: [AISHub](https://www.aishub.net) contributors (counts only). Contains data under the Norwegian Licence for Open Government Data (NLOD) 2.0 distributed by the Norwegian Coastal Administration; data delivered by BarentsWatch. Source: Fintraffic / digitraffic.fi, CC BY 4.0. Contains information from the Open Waters AIS volunteer database, available under the Open Database License (ODbL) 1.0.
 
 MIT licensed.

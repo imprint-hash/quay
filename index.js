@@ -5,13 +5,15 @@
 const fs = require("fs");
 const http = require("http");
 const path = require("path");
-const WebSocket = require("ws");
 const PORTS = require("./ports");
+const openwaters = require("./openwaters");
 
 const HOME = process.env.HOME;
-const KEY = fs.readFileSync(path.join(HOME, ".aisstream_key"), "utf8").trim();
+const AISSTREAM_ENDS = Date.parse("2027-01-01T00:00:00Z");   // aisstream.io closes on 31 December 2026
+const AISSTREAM = !process.env.NO_AISSTREAM && Date.now() < AISSTREAM_ENDS;
+const KEY = AISSTREAM ? fs.readFileSync(path.join(HOME, ".aisstream_key"), "utf8").trim() : null;
 const LISTEN_PORT = Number(process.env.PORT || 8080);
-const SNAPSHOT = path.join(__dirname, "state.json");
+const SNAPSHOT = process.env.SNAPSHOT || path.join(__dirname, "state.json");
 const LIVE_HOURS = 1;           // heard within the hour: live; 1-2 h: recent
 const CURRENT_HOURS = 2;        // older than this, the intent's position and speed fields are null (a ship moves ~40 km in 2 h):
                                 // the old fix is still given, clearly labelled, under last_known
@@ -43,6 +45,7 @@ function load() {
       indexName(r.mmsi, r.name);
       if (r.imo) byImo.set(String(r.imo), r.mmsi);
     }
+    ow.restore(data.anchored);
     console.log(`loaded ${ships.size} ships from snapshot`);
   } catch { console.log("no snapshot yet"); }
 }
@@ -51,7 +54,7 @@ function save() {
   const cutoff = Date.now() - FORGET_HOURS * 3600e3;
   for (const [k, r] of ships) if ((r.seenAt || 0) < cutoff) ships.delete(k);
   const tmp = SNAPSHOT + ".tmp";
-  fs.writeFileSync(tmp, JSON.stringify({ savedAt: new Date().toISOString(), ships: [...ships.values()] }));
+  fs.writeFileSync(tmp, JSON.stringify({ savedAt: new Date().toISOString(), anchored: ow.dump(), ships: [...ships.values()] }));
   fs.renameSync(tmp, SNAPSHOT);
 }
 
@@ -84,7 +87,7 @@ function onMessage(msg) {
       const stopped = sog != null && sog < 0.5;
       if (stopped && !r.stoppedSince) r.stoppedSince = t;
       if (!stopped) r.stoppedSince = null;
-      Object.assign(r, { lat, lon, sog, cog, heading: pos.TrueHeading === 511 ? null : pos.TrueHeading, nav, posAt: t });
+      Object.assign(r, { lat, lon, sog, cog, heading: pos.TrueHeading === 511 ? null : pos.TrueHeading, nav, posAt: t, src: "aisstream" });
     }
   }
   const st = m.ShipStaticData;
@@ -103,6 +106,7 @@ function onMessage(msg) {
 // ---------- stream ----------
 let ws, backoff = 1000;
 function connect() {
+  const WebSocket = require("ws");   // only needed while aisstream is still open
   stats.connects++;
   ws = new WebSocket("wss://stream.aisstream.io/v0/stream", { perMessageDeflate: true });
   ws.on("open", () => {
@@ -121,6 +125,7 @@ function connect() {
     } catch (e) { stats.lastError = e.message; }
   });
   const retry = (why) => {
+    if (Date.now() >= AISSTREAM_ENDS) { console.log("aisstream has closed; running on the other feeds"); return; }
     stats.lastError = why; console.log("stream closed:", why, "retry in", backoff, "ms");
     setTimeout(connect, backoff + Math.random() * 1000); backoff = Math.min(backoff * 2, 60000);
   };
@@ -170,12 +175,33 @@ pollDigitraffic().then(pollDigitrafficVessels);
 setInterval(pollDigitraffic, 60e3);
 setInterval(pollDigitrafficVessels, 30 * 60e3);
 
+// ---------- third feed: Open Waters AIS (see openwaters.js for what may be passed on) ----------
+function onShareable(o) {
+  let r = ships.get(o.mmsi); if (!r) { r = { mmsi: o.mmsi }; ships.set(o.mmsi, r); }
+  if (o.name && o.name !== r.name) { r.name = o.name; indexName(o.mmsi, o.name); }
+  if (o.imo) { r.imo = o.imo; byImo.set(o.imo, o.mmsi); }
+  for (const k of ["callsign", "destination", "shipType", "length"]) if (o[k]) r[k] = o[k];
+  if (o.posAt > (r.posAt || 0)) {
+    if (o.sog != null && o.sog < 0.5) r.stoppedSince ||= o.posAt; else r.stoppedSince = null;
+    Object.assign(r, { lat: o.lat, lon: o.lon, sog: o.sog, cog: o.cog, heading: o.heading, nav: o.nav, posAt: o.posAt, src: o.source });
+  }
+  r.seenAt = Math.max(r.seenAt || 0, o.posAt);
+}
+const ow = openwaters.create({ userAgent: process.env.OW_USER_AGENT || "quay/1.1 (https://github.com/imprint-hash/quay)", ports: PORTS, km, onShareable });
+const sourceText = (src) => !src || src === "aisstream" ? "AIS broadcast via aisstream.io terrestrial receivers" : openwaters.creditFor(src);
+
 // Watchdog: if nothing arrives for 2 minutes, force a reconnect.
 setInterval(() => { if (stats.lastMessageAt && Date.now() - stats.lastMessageAt > 120e3 && ws) { console.log("watchdog: no messages, reconnecting"); ws.terminate(); } }, 30e3);
 
 // ---------- answers ----------
 const iso = (ms) => (ms ? new Date(ms).toISOString() : null);
 const hoursAgo = (ms) => (Date.now() - ms) / 3600e3;
+
+async function freshen(q) {
+  const h = resolveVessel(q), r = h && ships.get(h.mmsi);
+  if (r && r.posAt && hoursAgo(r.posAt) <= LIVE_HOURS) return;
+  try { await ow.lookup(h ? h.mmsi : q); } catch (e) { ow.st.lastError = "lookup: " + e.message; }
+}
 
 function resolveVessel(q) {
   const raw = String(q || "").trim();
@@ -218,7 +244,7 @@ function vesselAnswer(q) {
     eta: r.eta ? `${String(r.eta.Month).padStart(2, "0")}-${String(r.eta.Day).padStart(2, "0")} ${String(r.eta.Hour).padStart(2, "0")}:${String(r.eta.Minute).padStart(2, "0")} UTC (as reported by the ship)` : null,
     matched_by: hit.by,
     other_ships_with_same_name: hit.alsoNamed || 0,
-    source: "Live AIS broadcast via aisstream.io terrestrial receivers",
+    source: sourceText(r.src),
   }];
 }
 
@@ -245,9 +271,11 @@ function portAnswer(q) {
   if (!p) return none({ status: "port_not_covered", summary: "This port is not in Quay's covered list, so no reading is given.", covered: PORTS.map((x) => `${x.names[0]} (${x.code})`) });
   const recent = Date.now() - 2 * 3600e3;
   let inArea = 0, moored = 0; const waiting = [];
-  for (const r of ships.values()) {
-    if (r.lat == null || (r.posAt || 0) < recent) continue;
-    if (km(p.lat, p.lon, r.lat, r.lon) > p.radiusKm) continue;
+  // One entry per ship, the newest report wins, whichever feed it came from.
+  const near = new Map(), area = ow.area(p.code);
+  for (const r of ships.values()) if (r.lat != null && (r.posAt || 0) >= recent && km(p.lat, p.lon, r.lat, r.lon) <= p.radiusKm) near.set(r.mmsi, r);
+  for (const r of area ? area.ships : []) if (r.posAt >= recent && r.posAt > (near.get(r.mmsi)?.posAt || 0)) near.set(r.mmsi, { ...r, stoppedSince: near.get(r.mmsi)?.stoppedSince });
+  for (const r of near.values()) {
     // Only seagoing cargo ships and tankers (AIS ship types 70-89) count: barges, tugs, pilots,
     // ferries and service craft sit still in every port and are not "waiting".
     if (!(r.shipType >= 70 && r.shipType <= 89)) continue;
@@ -262,7 +290,7 @@ function portAnswer(q) {
   // No cargo ship heard at all: there is nothing honest to report. One or two heard: answer, but say coverage is thin.
   if (inArea < 1) return none({ port: p.names[0], unlocode: p.code, status: "no_coverage", cargo_vessels_in_area: 0, summary: "No cargo ships or tankers heard near this port in the last 2 hours; no live AIS coverage here, so no reading is given." });
   const thin = inArea < 3;
-  const waits = waiting.map((r) => hoursAgo(r.stoppedSince || r.posAt)).filter((h) => h >= 0);
+  const waits = waiting.map((r) => hoursAgo(Math.min(r.stoppedSince || Infinity, ow.since(r.mmsi, p.code) || Infinity, r.posAt))).filter((h) => h >= 0);
   const avg = waits.length ? waits.reduce((a, b) => a + b, 0) / waits.length : 0;
   const ratio = waiting.length / Math.max(1, p.typicalAnchored);
   const level = ratio < 0.75 ? "low" : ratio < 1.25 ? "moderate" : ratio < 2 ? "high" : "severe";
@@ -274,6 +302,7 @@ function portAnswer(q) {
     as_of: new Date().toISOString(),
     cargo_vessels_in_area: inArea, cargo_vessels_moored: moored,
     method: `Seagoing cargo ships and tankers (AIS types 70-89, 80 m+ when size is known) heard within ${p.radiusKm} km in the last 2 h; waiting = reporting 'at anchor'. Level compares waiting ships with a typical count of ${p.typicalAnchored}.`,
+    source: area ? ow.credit : "Fintraffic / digitraffic.fi, CC BY 4.0; aisstream.io receivers",
     caveat: [thin ? `Thin AIS coverage: only ${inArea} cargo ship(s) heard near this port in the last 2 h, so counts may be low.` : null,
       observedHours < 24 ? `Wait times are capped by this miner's ${observedHours.toFixed(1)} h of continuous observation.` : null].filter(Boolean).join(" ") || null,
   }];
@@ -322,13 +351,13 @@ function send(res, code, body, type = "application/json") {
   res.writeHead(code, { "Content-Type": type, "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" });
   res.end(type === "application/json" ? JSON.stringify(body) : body);
 }
-http.createServer((req, res) => {
+http.createServer(async (req, res) => {
   res.__req = req;
   const u = new URL(req.url, "http://x");
   try {
     if (u.pathname === "/health") {
-      return send(res, 200, { ok: Date.now() - stats.lastMessageAt < 120e3, ships_tracked: ships.size, messages: stats.messages,
-        last_message_at: iso(stats.lastMessageAt), uptime_hours: +hoursAgo(STARTED).toFixed(2), reconnects: stats.connects - 1, last_error: stats.lastError, digitraffic: stats.digitraffic });
+      return send(res, 200, { ok: Date.now() - Math.max(stats.lastMessageAt, stats.digitraffic.lastAt, ow.st.lastAt) < 300e3, ships_tracked: ships.size, messages: stats.messages,
+        last_message_at: iso(stats.lastMessageAt), uptime_hours: +hoursAgo(STARTED).toFixed(2), reconnects: stats.connects - 1, last_error: stats.lastError, digitraffic: stats.digitraffic, openwaters: ow.st });
     }
     // The two Telegraph intents never answer with an error code: the network counts any non-2xx as
     // "unresponsive", and two epochs of that disqualify the intent. A missing or odd request gets a
@@ -338,6 +367,7 @@ http.createServer((req, res) => {
       const q = pick("vessel", "name", "mmsi", "imo", "query", "q");
       try {
         if (!q) return send(res, 200, { vessel: null, speed_knots: null, latitude: null, longitude: null, course_deg: null, observed_at: null, status: "invalid_request", summary: "vessel is required (name, 9-digit MMSI or IMO)" });
+        await freshen(q);
         const [c, b] = vesselAnswer(q); return send(res, c, b);
       } catch (e) { return send(res, 200, { vessel: q, speed_knots: null, latitude: null, longitude: null, course_deg: null, observed_at: null, status: "error", summary: "Quay could not read its ship table just now; no position is given." }); }
     }
@@ -351,13 +381,14 @@ http.createServer((req, res) => {
     if (u.pathname === "/approaching") { const [c, b] = approachingAnswer(u.searchParams.get("port"), Number(u.searchParams.get("limit") || 10)); return send(res, c, b); }
     if (u.pathname === "/ports") return send(res, 200, PORTS.map((p) => ({ port: p.names[0], unlocode: p.code })));
     if (u.pathname === "/miner.yaml") return send(res, 200, fs.readFileSync(path.join(__dirname, "miner.yaml"), "utf8"), "text/yaml");
-    if (u.pathname === "/") return send(res, 200, { name: "Quay", what: "Live ship positions and port congestion from AIS, for Telegraph (miner 8818818, quay-ais).", intents: ["VESSEL_TELEMETRY_VERIFY_GENERAL", "LIVE_PORT_CONGESTION_GENERAL"], try: ["/vessel?vessel=HULDA%20MAERSK", "/port?port=Rotterdam", "/ports", "/health"], repo: "https://github.com/imprint-hash/quay" });
+    if (u.pathname === "/") return send(res, 200, { name: "Quay", what: "Live ship positions and port congestion from AIS, for Telegraph (miner 8818818, quay-ais).", intents: ["LIVE_PORT_CONGESTION_GENERAL"], try: ["/vessel?vessel=HULDA%20MAERSK", "/port?port=Rotterdam", "/ports", "/health"], repo: "https://github.com/imprint-hash/quay" });
     send(res, 404, { error: "not_found" });
   } catch (e) { send(res, 500, { error: "internal", summary: e.message }); }
 }).listen(LISTEN_PORT, "127.0.0.1", () => console.log("listening on", LISTEN_PORT));
 
 load();
-connect();
+if (AISSTREAM) connect();
+ow.start();
 setInterval(() => { try { save(); } catch (e) { console.log("save failed", e.message); } }, 60e3);
 process.on("SIGTERM", () => { try { save(); } catch {} process.exit(0); });
 process.on("SIGINT", () => { try { save(); } catch {} process.exit(0); });
