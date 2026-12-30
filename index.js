@@ -375,6 +375,7 @@ http.createServer(async (req, res) => {
       const q = pick("port", "unlocode", "name", "query", "q");
       try {
         if (!q) return send(res, 200, { port: null, unlocode: null, vessels_waiting: null, wait_hours: null, congestion_level: null, as_of: new Date().toISOString(), status: "invalid_request", summary: "port is required (name or UN/LOCODE)" });
+        const p = findPort(q); if (p && !ow.area(p.code)) await ow.pollPort(p);   // not reached yet: fetch it now
         const [c, b] = portAnswer(q); return send(res, c, b);
       } catch (e) { return send(res, 200, { port: q, unlocode: null, vessels_waiting: null, wait_hours: null, congestion_level: null, as_of: new Date().toISOString(), status: "error", summary: "Quay could not compute a reading just now; none is given." }); }
     }
